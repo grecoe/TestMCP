@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "testmcp": {
+      "type": "http",
+      "url": "http://127.0.0.1:5180/mcp",
+      "tools": [
+        "list_services",
+        "get_service_health",
+        "get_recent_deployments"
+      ]
+    }
+  }
+}
