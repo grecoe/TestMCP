@@ -1,0 +1,2 @@
+# TestMCP
+Basic MCP server
