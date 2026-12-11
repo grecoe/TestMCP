@@ -16,6 +16,7 @@ push, deployment, or real-data access.
 | Local safety | Loopback listener, known Host headers, no CORS, reject requests carrying Origin. No authentication in the mock-only POC. | Add OAuth and browser-origin support when the audience and hosting identity provider are known; never expose this demo publicly as-is. |
 | Tool contract | Normalize service IDs, reject unknown IDs and invalid limits, label every successful result as mock, and use fixed UTC timestamps. | Real observation times and explicit no-data states belong in the future real-source implementation. |
 | Tests | xUnit plus in-memory ASP.NET Core tests using the official MCP client. | MSTest/NUnit are viable but add no benefit to this standalone POC; no cluster-dependent tests. |
+| Tool logging | Constructor-injected `ILogger<DemoTools>` with Information-level start and completion messages. Use a monotonic timer for validation/result creation and record the outcome even on failure without arguments, payloads, or exception details. | HTTP-level timing includes transport/serialization but does not isolate tool work; external telemetry infrastructure is unnecessary for this POC. |
 | Container scope | Non-root multi-stage Dockerfile on port 8080; document AKS requirements without building/deploying a container. | Add environment-specific Kubernetes manifests or Helm only when a target cluster, identity, and exposure policy are agreed. |
 | Repository workflow | Leave all work uncommitted and unpushed. Preserve the existing license. | Commit/push only after explicit user instruction. |
 

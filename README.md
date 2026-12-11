@@ -173,6 +173,15 @@ possible Kusto implementation, including illustrative parameterized KQL. Those
 table and column names are hypothetical. Method/parameter `[Description]`
 attributes are what the model sees; XML remarks are developer documentation.
 
+`DemoTools` receives `ILogger<DemoTools>` through constructor injection. Each tool
+method logs its start and completion at `Information`, including elapsed
+milliseconds and a success flag, to the server console through ASP.NET Core's
+default logging providers. Failed calls are timed too, without changing their
+errors. Timing covers validation and result creation, not MCP serialization or
+HTTP transport. Arguments, result payloads, and exception details are not logged
+by these tool messages. SDK argument-binding failures occur before the method
+runs and do not produce these messages.
+
 For a real integration, replace fixture lookups with a small injected query
 service and make the tool methods async. Add the Kusto client/identity packages
 only when that integration is in scope. Use a configured cluster and database,

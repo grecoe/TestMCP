@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
@@ -12,7 +13,7 @@ namespace TestMcp.Server.Tools;
 /// retain the explicit response contracts rather than returning raw provider records.
 /// </remarks>
 [McpServerToolType]
-public static class DemoTools
+public sealed class DemoTools(ILogger<DemoTools> logger)
 {
     private static readonly DateTimeOffset DataAsOfUtc = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
@@ -58,8 +59,8 @@ public static class DemoTools
     [McpServerTool(Name = "list_services", ReadOnly = true, Destructive = false,
         Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("List the three synthetic demo services and their IDs. Mock data only; no live source is queried. Use an ID with the health or deployment tools.")]
-    public static ServiceListResult ListServices() =>
-        new(true, DataAsOfUtc, [.. Services]);
+    public ServiceListResult ListServices() =>
+        ExecuteTool("list_services", () => new ServiceListResult(true, DataAsOfUtc, [.. Services]));
 
     /// <summary>Returns a synthetic 15-minute health snapshot for one known service.</summary>
     /// <remarks>
@@ -83,14 +84,14 @@ public static class DemoTools
     [McpServerTool(Name = "get_service_health", ReadOnly = true, Destructive = false,
         Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("Get a synthetic health snapshot over a fixed 15-minute window for a demo service. Mock data only; not current operational health. Unknown or blank IDs are errors.")]
-    public static HealthResult GetServiceHealth(
+    public HealthResult GetServiceHealth(
         [Description("Service ID from list_services, such as payments. Case-insensitive; surrounding whitespace is ignored.")]
-        string serviceId)
+        string serviceId) => ExecuteTool("get_service_health", () =>
     {
         var service = FindService(serviceId);
         var health = Health.Single(item => item.ServiceId == service.ServiceId);
-        return new(true, DataAsOfUtc, 15, health);
-    }
+        return new HealthResult(true, DataAsOfUtc, 15, health);
+    });
 
     /// <summary>Returns a bounded, newest-first list of synthetic deployments for one service.</summary>
     /// <remarks>
@@ -114,11 +115,11 @@ public static class DemoTools
     [McpServerTool(Name = "get_recent_deployments", ReadOnly = true, Destructive = false,
         Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("Get synthetic deployments for a demo service, newest first. limit defaults to 5 and must be 1..20. A known service may have no deployments. Mock data only; timestamps are fixed, not relative to now.")]
-    public static DeploymentListResult GetRecentDeployments(
+    public DeploymentListResult GetRecentDeployments(
         [Description("Service ID from list_services. Case-insensitive; surrounding whitespace is ignored.")]
         string serviceId,
         [Description("Maximum deployments to return, from 1 through 20 inclusive; defaults to 5.")]
-        int limit = 5)
+        int limit = 5) => ExecuteTool("get_recent_deployments", () =>
     {
         var service = FindService(serviceId);
         if (limit is < 1 or > 20)
@@ -132,7 +133,27 @@ public static class DemoTools
             .Take(limit)
             .ToArray();
 
-        return new(true, DataAsOfUtc, service.ServiceId, deployments);
+        return new DeploymentListResult(true, DataAsOfUtc, service.ServiceId, deployments);
+    });
+
+    private T ExecuteTool<T>(string toolName, Func<T> action)
+    {
+        logger.LogInformation("Mock tool {ToolName} started", toolName);
+        var started = Stopwatch.GetTimestamp();
+        var succeeded = false;
+        try
+        {
+            var result = action();
+            succeeded = true;
+            return result;
+        }
+        finally
+        {
+            var elapsedMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            logger.LogInformation(
+                "Mock tool {ToolName} finished in {ElapsedMilliseconds} ms. Succeeded: {Succeeded}",
+                toolName, elapsedMilliseconds, succeeded);
+        }
     }
 
     private static ServiceInfo FindService(string serviceId)
