@@ -1,6 +1,9 @@
 <!-- safefly-copilot: manual:mcp-authorization-guide v1 -->
 <!-- safefly-copilot-run-id: 6d6bca6a-0f25-4791-8ee0-f13106b7fff0 -->
 
+<!-- safefly-copilot: manual:mcp-authorization-guide v1 -->
+<!-- safefly-copilot-run-id: 1bda6c27-8612-4880-a039-9c0a253a0126 -->
+
 # Authentication and authorization for an Azure-hosted MCP server
 
 An MCP server must answer two separate questions: **who is calling**, and **what
@@ -657,3 +660,118 @@ which person initiated an operation.
 - [AKS workload identity deployment](https://learn.microsoft.com/azure/aks/workload-identity-deploy-cluster)
 - [MCP HTTP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
 - [MCP security best practices](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices)
+
+## Appendix A. How does an organization obtain "a valid token for this API"?
+
+**Register the API and its callers, not the token itself.** Microsoft Entra ID
+issues short-lived access tokens when a client signs in a user or authenticates
+as an application. The MCP server validates those tokens and separately checks
+the caller's permissions.
+
+A **federated credential is one way an automated application proves its
+identity**. It is not the API registration, a user-access grant, or a database
+permission.
+
+### A.1 Employees using an interactive MCP client
+
+For an MCP API used within one organization, the usual setup is:
+
+1. **Register the MCP API.** In **Entra ID > App registrations**, create an
+   application with **Accounts in this organizational directory only**. Record
+   its **Directory (tenant) ID** and **Application (client) ID**. The latter is
+   `<mcp-api-client-id>` in this guide.
+2. **Expose a delegated permission.** On that API registration, select
+   **Expose an API**, set an Application ID URI such as
+   `api://<mcp-api-client-id>`, and add an enabled scope named `mcp.access`.
+   Configure who can consent according to organizational policy.
+3. **Configure the calling client application.** Register the client yourself,
+   or use the registration supported by the selected MCP client. Configure its
+   supported redirect URI and client type. A public desktop client uses
+   authorization code with PKCE and must not contain a client secret.
+4. **Grant that client the API permission.** On the client registration, select
+   **API permissions > Add a permission > My APIs > your MCP API >
+   Delegated permissions > mcp.access**. Obtain the user or administrator
+   consent required by the tenant and scope.
+5. **Configure the client and sign in.** Supply the tenant authority, the
+   client's own application ID, and the requested scope
+   `api://<mcp-api-client-id>/mcp.access`. The client signs the employee in and
+   obtains an access token from Entra. It sends that token in the HTTP
+   `Authorization: Bearer` header; the user does not manually register or
+   distribute a permanent token.
+6. **Enforce access at the API.** Configure the server to accept the intended
+   tenant and API audience, validate the token, require `mcp.access` in `scp`,
+   and authorize the requested tool operation and business resource.
+7. **Restrict the population when needed.** Configure Enterprise application
+   assignment requirements and selected user/group assignments as appropriate,
+   together with API authorization policies. Tenant membership or administrator
+   consent alone must not be treated as permission to access every resource.
+
+The API registration and client registration have **different client IDs**.
+There is no app registration or federated credential per employee: employees
+share the configured client, while each user signs in under their own identity.
+Existing clients differ in their support for Entra, custom scopes, redirect
+URIs, and preregistered client IDs; verify the selected client's capabilities.
+
+The resulting flow is:
+
+```text
+Employee signs in through the MCP client
+    -> Entra evaluates sign-in, consent and applicable assignment policies
+    -> Entra issues an access token for the MCP API
+    -> Client sends the token to the MCP endpoint
+    -> API validates the token and checks permissions
+    -> Tool authorizes the operation and target resource
+```
+
+### A.2 Unattended applications and federated credentials
+
+An application calling without a user needs an application permission, such as
+the API's `Mcp.Read` app role, rather than a delegated user scope.
+
+| Caller | How it authenticates | Separate API permission |
+| --- | --- | --- |
+| Azure-hosted service with managed-identity support | Enable and select its managed identity; no application secret | Assign the API's app role to the managed identity's service principal |
+| Kubernetes pod or supported external workload | Configure a federated credential for the intended identity, trusting the exact issuer, subject, and audience | Assign the calling identity's service principal the required API app role |
+| Other confidential application | Configure a certificate or another supported application credential | Grant the API application permission with administrator consent |
+
+These callers request `api://<mcp-api-client-id>/.default`. The API must check
+the required application role in `roles`; successfully obtaining a token does
+not replace that check. See section 7.2 for the exact app-role assignment
+identifiers and section 7.4 for AKS federation.
+
+For an app registration, federated credentials are configured under
+**Certificates & secrets > Federated credentials > Add credential**. For a
+user-assigned managed identity, use that identity's federation configuration,
+as illustrated in section 7.4. Federation allows a trusted external workload
+token to be exchanged for an Entra access token without a stored client secret.
+It does not automatically grant API or storage permissions.
+
+The MCP API needs no federated credential merely to validate incoming tokens.
+Its own hosting identity and credentials become relevant when it calls another
+protected service, obtains downstream tokens, or accesses storage.
+
+### A.3 Users from another organization
+
+An internal single-tenant deployment and a service offered to other organizations
+are different configurations. A multitenant service needs a multitenant app
+registration, consent and a service principal in each participating customer
+tenant, validated tenant-specific issuers, explicit tenant admission, and
+application-level data isolation. This is not enabled by adding a federated
+credential. Another organization can instead deploy an independent single-tenant
+instance using its own registrations and grants, as described in section 7.
+
+### A.4 Keep the three grants separate
+
+- **Authentication:** user sign-in, managed identity, or a federated/certificate
+  credential establishes who is calling.
+- **API authorization:** consented delegated permissions, application-role
+  assignments, and operation/resource policies determine what the caller may do.
+- **Database authorization:** the identity that opens the database connection
+  receives its own database data-plane grants.
+
+Federation answers "which application is this?" An API app-role assignment
+answers "what may that application do through this API?" Database roles answer
+"what may the database-connected workload do in storage?"
+
+Additional public reference:
+[Add application credentials, including federated credentials](https://learn.microsoft.com/entra/identity-platform/how-to-add-credentials).
